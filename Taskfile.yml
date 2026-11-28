@@ -22,4 +22,4 @@ tasks:
       - git worktree add --detach "{{.TMP}}" "{{.REF}}" >/dev/null
       - rsync --archive --exclude .vite "{{.SITE}}/node_modules/" "{{.TMP}}/node_modules/"
       - cd "{{.TMP}}" && npm run build
-      - git diff --no-index "{{.TMP}}/dist" "{{.SITE}}/dist"
+      - git diff --no-index --word-diff-regex='[A-Za-z0-9_-]+' "{{.TMP}}/dist" "{{.SITE}}/dist"
