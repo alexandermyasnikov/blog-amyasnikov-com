@@ -11,13 +11,15 @@ import { transformerFileName } from "@/utils/transformers/fileName";
 
 type Props = {
   file: string;
+  lang?: string;
   offset?: number;
   limit?: number;
 };
 
-const { file, offset, limit } = Astro.props;
+const { file, lang, offset, limit } = Astro.props;
 const name = path.posix.basename(file);
-const lang = (name.split(".").pop() ?? "plaintext") as BundledLanguage;
+const langId = (lang?.replace(/^\./, "") ?? name.split(".").pop() ?? "plaintext") as BundledLanguage;
+const label = lang ? name.replace(/\.[^.]+$/, `.${langId}`) : name;
 const slug =
   Astro.params.slug ?? Astro.url.pathname.split("/").filter(Boolean).pop();
 const isExplicitPath = file.includes("/");
@@ -37,7 +39,7 @@ const last = limit && limit > 0 ? first - 1 + limit : undefined;
 const shown = lines.slice(first - 1, last).join("\n");
 if (!shown.trim()) throw new Error(`CodeFile: empty slice of ${key}`);
 const codeProps = {
-  lang,
+  lang: langId,
   themes: { light: "min-light", dark: "night-owl" } as const,
   defaultColor: false as const,
   transformers: [
@@ -49,4 +51,4 @@ const codeProps = {
 };
 ---
 
-<Code code={shown} {...codeProps} meta={`file="${name}"`} />
+<Code code={shown} {...codeProps} meta={`file="${label}"`} />
