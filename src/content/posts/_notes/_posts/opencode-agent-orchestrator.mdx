@@ -1,0 +1,58 @@
+---
+title: "Agent Orchestrator in OpenCode"
+description: "An OpenCode skill that turns the agent itself into an orchestrator: it reads a tree of attempts, launches up to ten subagents and keeps iterating until one solves the task or all attempts fail. Tried on hard CTF problems."
+pubDatetime: 2026-11-28
+tags:
+    - opencode
+    - agents
+    - orchestration
+    - CTF
+---
+
+import CodeFile from "@/custom/CodeFile.astro";
+import { Image } from 'astro:assets';
+import babuCallTree from '../assets/opencode-agent-orchestrator/babu-call-tree.jpg';
+import chunksCallTree from '../assets/opencode-agent-orchestrator/chunks-call-tree.jpg';
+
+
+## The idea of an agent orchestrator
+
+I came up with the idea of a simple orchestrator that runs the whole process autonomously.
+
+Some tasks require trying a great many different directions to find a suitable or the best one.
+With a plain prompt, the agent often keeps stubbornly walking the same two or three paths and never considers the rest.
+How severe this is depends on the model, but it happens regularly.
+
+OpenCode has no explicit orchestration, but it does have subagents.
+I wrote a skill where the agent itself takes on the orchestrator role.
+The core part (simplified):
+
+```md
+Loop:
+1. Read tree.yaml.
+2. Form a queue of attempts from the selected nodes.
+3. Launch up to 10 subagents with instructions: goal, parent checkpoint, what to check, response format with a verdict.
+4. As soon as a subagent finishes — save the result and launch the next one from the queue.
+5. Repeat until a subagent returns solved or all attempts return no_solution.
+```
+
+Tested on hard CTF problems that couldn't be solved without the orchestrator.
+
+You can also visually analyze which steps were taken, what was done in each of them, and display it as a graph.
+
+
+## Call trees
+
+Examples of call trees from CTF tasks. Each node is one attempt, horizontal bands are waves of parallel subagents.
+Time flows from top to bottom. The green line is the path to the flag; yellow nodes are `solved`, red nodes are `no_solution`.
+
+<Image src={chunksCallTree} alt="Chunks call tree: from heap leak to the final exploit" />
+
+<Image src={babuCallTree} alt="Babuinterpreter call tree: 82 attempts, from OOB write to ROP" />
+
+
+## Skill instruction
+
+An illustrative listing of the dispatcher contract used by the skill:
+
+<CodeFile file="agent-tree-instruction.txt" lang="md" />
