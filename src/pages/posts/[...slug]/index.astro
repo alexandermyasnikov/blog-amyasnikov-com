@@ -82,7 +82,7 @@ const { Content, headings } = await render(post);
 const tocHeadings = config.features.toc && !hideToc ? headings : [];
 
 const covers = import.meta.glob(
-  "../../../content/posts/_notes/assets/*/featuredImage.*",
+  "../../../content/posts/_notes/_posts/*/featuredImage.*",
   { import: "default", eager: true }
 );
 const coverName = post.filePath
@@ -91,9 +91,7 @@ const coverName = post.filePath
   ?.replace(/\.[^.]+$/, "");
 const coverKey = coverName
   ? Object.keys(covers).find(key =>
-      key.startsWith(
-        `../../../content/posts/_notes/assets/${coverName}/featuredImage.`
-      )
+      key.includes(`/${coverName}/featuredImage.`)
     )
   : undefined;
 const cover = coverKey ? (covers[coverKey] as ImageMetadata) : undefined;
