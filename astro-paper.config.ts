@@ -6,7 +6,7 @@ export default defineAstroPaperConfig({
     title: "RedBlueStrategy",
     description:
       "RedBlueStrategy — notes on software engineering, system architecture and applied AI.",
-    heroTitle: "Welcome",
+    heroTitle: "Software Engineering & Applied AI",
     heroDescription:
       "Notes on software engineering, system architecture and applied AI — focused on building software that lasts.",
     author: "Alexander Myasnikov",
