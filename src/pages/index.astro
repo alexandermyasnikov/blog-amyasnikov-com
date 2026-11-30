@@ -25,7 +25,10 @@ const recentPosts = sortedPosts.filter(({ data }) => !data.featured);
 const homePath = getRelativeLocaleUrl(locale, "");
 ---
 
-<Layout>
+<Layout
+  title="RedBlueStrategy — Software Engineering & Applied AI"
+  description="Software engineering, system architecture, Go, DevOps, databases, cybersecurity and applied AI. Practical notes, guides and technical explorations."
+>
   <Header />
   <main
     id="main-content"
