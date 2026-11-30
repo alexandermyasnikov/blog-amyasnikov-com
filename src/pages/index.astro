@@ -29,6 +29,20 @@ const homePath = getRelativeLocaleUrl(locale, "");
   title="RedBlueStrategy — Software Engineering & Applied AI"
   description="Software engineering, system architecture, Go, DevOps, databases, cybersecurity and applied AI. Practical notes, guides and technical explorations."
 >
+  <Fragment slot="head">
+    <script
+      type="application/ld+json"
+      is:inline
+      set:html={JSON.stringify({
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        name: site.title,
+        url: site.url,
+        description: site.description,
+        author: { "@type": "Person", name: site.author, url: site.profile },
+      })}
+    />
+  </Fragment>
   <Header />
   <main
     id="main-content"
