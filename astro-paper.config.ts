@@ -32,9 +32,9 @@ export default defineAstroPaperConfig({
     toc: true,
   },
   socials: [
-    { name: "github",   url: "https://github.com/alexandermyasnikov" },
-    { name: "linkedin", url: "https://linkedin.com/in/amyasnikov" },
     { name: "telegram", url: "https://t.me/amyasnikov" },
+    { name: "linkedin", url: "https://linkedin.com/in/amyasnikov" },
+    { name: "github",   url: "https://github.com/alexandermyasnikov" },
     { name: "gitlab",   url: "https://gitlab.com/amyasnikov" },
     { name: "mail",     url: "mailto:myasnikov.alexander.s@gmail.com" },
   ],
