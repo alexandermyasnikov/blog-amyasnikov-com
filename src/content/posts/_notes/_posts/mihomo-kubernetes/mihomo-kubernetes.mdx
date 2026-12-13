@@ -1,0 +1,216 @@
+---
+title: "Routing Pod Traffic Through Mihomo in Kubernetes"
+description: "Running Mihomo as a standalone Deployment in Kubernetes — a Service and a PVC for its config, subscription providers with health checks, and wiring clients up via HTTP_PROXY/HTTPS_PROXY."
+pubDatetime: 2026-12-13
+tags:
+    - Kubernetes
+    - Mihomo
+---
+
+
+## The Problem
+
+Some resources are not reachable directly from my cluster.
+I set Mihomo up as a separate pod. The other pods only get the proxy address via `HTTP_PROXY`/`HTTPS_PROXY` — `network-proxy...:7890`.
+Mihomo is responsible for routing traffic through the selected servers.
+
+Next, in order: the Deployment, the Service, the PVC, the Mihomo config, and an example of wiring up a client.
+
+### The Pod
+
+The Deployment is simple: one replica, an `mihomo` container, port 7890.
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: network-proxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: network-proxy
+  template:
+    metadata:
+      labels:
+        app: network-proxy
+    spec:
+      containers:
+        - name: mihomo
+          image: metacubex/mihomo:latest
+          ports:
+            - containerPort: 7890
+          volumeMounts:
+            - name: data
+              mountPath: /root/.config/mihomo
+          readinessProbe:
+            tcpSocket:
+              port: 7890
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: network-proxy-data
+```
+
+Three things I look at in the Deployment:
+
+- `readinessProbe` on `tcpSocket: 7890` — the pod does not join the Service until Mihomo starts listening on the port.
+- `requests: cpu 10m, memory 32Mi` — that is enough for Mihomo.
+- `mountPath: /root/.config/mihomo` — this is where the PVC is mounted; the config on it survives pod recreation.
+
+### Service
+
+The Service is the stable entry point. It gives the pod a permanent DNS name, `network-proxy`, and forwards port 7890 to the container:
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: network-proxy
+spec:
+  selector:
+    app: network-proxy
+  ports:
+    - port: 7890
+      targetPort: 7890
+      name: proxy
+```
+
+The type is not set, so it is a `ClusterIP`. The proxy is not visible from outside the cluster; only pods can reach it.
+The full DNS name is built as `<service>.<namespace>.svc.cluster.local` — in my cluster it is `network-proxy.network-proxy-prod.svc.cluster.local`.
+
+### PVC
+
+Mihomo stores its config in `/root/.config/mihomo`. Without a volume, it would be lost together with the subscription when the pod is recreated.
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: network-proxy-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: volume-local
+  resources:
+    requests:
+      storage: 10Mi
+```
+
+Only the config and the subscription files live on the volume, so 10Mi is enough.
+
+### The Mihomo Config
+
+The config lives on the PVC. The main fields:
+
+- `mixed-port: 7890` — the proxy port;
+- `allow-lan: true` — without this flag Mihomo listens only on localhost, and other pods cannot reach it;
+- `log-level: info` — regular logs, no debug.
+
+The subscription comes in through `proxy-providers`: Mihomo downloads the server list from `url` into a file on the PVC and refreshes it once an hour (`interval: 3600`).
+Nodes are checked by `health-check` every 600 seconds with a request to `generate_204` — an empty 204 response, so no response body is transferred over the network.
+
+```yaml
+mixed-port: 7890
+allow-lan: true
+log-level: info
+proxy-providers:
+  aknt:
+    type: http
+    url: <url>
+    path: /root/.config/mihomo/providers/aknt.yaml
+    interval: 3600
+    health-check: {enable: true, interval: 600, url: "https://www.google.com/generate_204"}
+proxy-groups:
+  - name: AUTO
+    type: url-test
+    use: [aknt]
+    url: https://www.google.com/generate_204
+    interval: 600
+rules:
+  - MATCH,AUTO
+```
+
+The `AUTO` group (`url-test`) picks the fastest live node every 600 seconds, using the same `generate_204`. There is a single rule — `MATCH,AUTO`: all traffic goes into this group.
+
+My own routes, if I ever need them, go above `MATCH`. Rules are evaluated top to bottom, and `MATCH` at the end catches whatever is left.
+
+### Wiring Up Clients
+
+A client only needs two variables — `HTTP_PROXY` and `HTTPS_PROXY`, both pointing at the `network-proxy` Service in the `network-proxy-prod` namespace. Only this `env` block is added to a client Deployment:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: app-test
+  template:
+    metadata:
+      labels:
+        app: app-test
+    spec:
+      containers:
+        - name: app-test
+          env:
+            - name: HTTP_PROXY
+              value: http://network-proxy.network-proxy-prod.svc.cluster.local:7890
+            - name: HTTPS_PROXY
+              value: http://network-proxy.network-proxy-prod.svc.cluster.local:7890
+          ...
+```
+
+### Verification
+
+I test a specific resource — one that does not open directly from inside the cluster. Its address goes in place of `<url>`. First, through the proxy:
+
+```sh
+kubectl run nettest --rm -i --restart=Never -n app-test-prod \
+  --image=curlimages/curl:latest \
+  --env="HTTPS_PROXY=http://network-proxy.network-proxy-prod.svc.cluster.local:7890" \
+  -- sh -c 'curl -sS -o /dev/null -w "%{http_code}\n" <url>'
+```
+
+Then the same request without `--env`, directly:
+
+```sh
+kubectl run nettest --rm -i --restart=Never -n app-test-prod \
+  --image=curlimages/curl:latest \
+  -- sh -c 'curl -sS -o /dev/null -w "%{http_code}\n" <url>'
+```
+
+Comparing the two results shows that the proxy is what provides the access. The response body is not needed, so it is discarded to `/dev/null` and only the code is printed.
+
+The log shows what is being proxied and through which server:
+
+```sh
+kubectl --namespace network-proxy-prod logs --follow deploy/network-proxy
+
+time="2026-12-13T18:10:18.753305374Z" level=info msg="Start initial configuration in progress"
+time="2026-12-13T18:10:18.753674181Z" level=info msg="Geodata Loader mode: memconservative"
+time="2026-12-13T18:10:18.753804922Z" level=info msg="Geosite Matcher implementation: succinct"
+time="2026-12-13T18:10:18.754078288Z" level=info msg="Initial configuration complete, total time: 0ms"
+time="2026-12-13T18:10:18.790511832Z" level=info msg="Sniffer is closed"
+time="2026-12-13T18:10:18.791090683Z" level=info msg="Mixed(http+socks) proxy listening at: [::]:7890"
+time="2026-12-13T18:10:18.791235227Z" level=info msg="Start initial compatible provider default"
+time="2026-12-13T18:10:18.791322318Z" level=info msg="Start initial provider aknt"
+time="2026-12-13T18:11:44.701400096Z" level=info msg="[TCP] 10.42.0.215:45318 --> <url>:443 match Match using AUTO[akonit-1f8ac3]"
+```
+
+### Drawbacks and Things to Watch
+
+- One replica is a single point of failure. It has been holding up so far.
+- The subscription URL is effectively an access token. I do not put the real address in public repositories; a placeholder stands in for it here.
+
+Result: one Mihomo pod serves the whole cluster. The subscription updates itself, and clients only know the Service address. When the subscription changes, I edit the config on the PVC and do not touch the applications.
+
+References:
+[mihomo — Alpha branch](https://github.com/MetaCubeX/mihomo/tree/Alpha)
